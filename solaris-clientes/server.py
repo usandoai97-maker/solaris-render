@@ -496,6 +496,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/health":
                 return self._send(200, '{"status":"ok"}', "application/json")
+            if re.fullmatch(r"/google[a-z0-9]+\.html", path):
+                arquivo = config.ROOT / path.lstrip("/")
+                if arquivo.is_file():
+                    return self._send_bytes(
+                        arquivo.read_bytes(), "text/html; charset=utf-8"
+                    )
             if path == "/":
                 self._send(200, download_page())
                 return
