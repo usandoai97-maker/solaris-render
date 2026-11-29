@@ -6,7 +6,9 @@ Programa de mesa em Python para o cliente, sem navegador e sem `localhost`. Inte
 
 **`ClienteGUI\SolarisClienteGUI.exe`** — duplo clique, sem console e sem precisar de Python. É o entregável principal.
 
-Também dá para rodar do código com duplo clique em **`Iniciar Cliente GUI.bat`**.
+Também dá para rodar do código com duplo clique em **`Iniciar Cliente GUI.bat`**, que exige Python instalado.
+
+Para uma máquina sem Python e sem querer baixar o `.exe`, use **`Instalar e Abrir Cliente.bat`**: ele verifica se existe Python, baixa e instala o Python 3.12 se não houver, instala as dependências e abre o aplicativo. Funciona com as pastas `solaris-coin` e `solaris-clientes` lado a lado, como vêm no `solaris-render.zip`.
 
 Os dados ficam em `ClienteGUI\data\`: carteira, cadeia, mercado, dispositivo, senha de recuperação e `.env`.
 
