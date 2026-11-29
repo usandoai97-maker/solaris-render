@@ -177,7 +177,6 @@ class ClienteGUI:
         self._build_style()
         self._build_ui()
         self.refresh()
-        threading.Thread(target=self._payment_monitor, daemon=True).start()
 
     def _build_style(self):
         style = ttk.Style()
@@ -437,11 +436,9 @@ class ClienteGUI:
             self.trades_tree.heading(col, text=text)
             self.trades_tree.column(col, width=width, anchor="w")
         self.trades_tree.grid(row=0, column=0, sticky="nsew")
-        ttk.Label(
-            frame,
-            text="A liquidação acontece sozinha quando o pagamento é aprovado.",
-            style="Muted.TLabel",
-        ).grid(row=1, column=0, sticky="w", pady=(8, 0))
+        ttk.Button(
+            frame, text="Confirmar pagamento recebido", command=self.do_settle
+        ).grid(row=1, column=0, sticky="ew", pady=(8, 0))
 
     def _build_orders(self, parent):
         parent.columnconfigure(0, weight=1)
@@ -535,50 +532,6 @@ class ClienteGUI:
             raise ValueError("Informe o nome impresso")
         installments = int(self.card_installments.get() or "1")
         return number, month, year, cvv, holder, installments
-
-    def check_pending_payments(self) -> list:
-        """Liquida sozinha as trocas com pagamento aprovado no Mercado Pago."""
-        if not market.token():
-            return []
-        with lock:
-            pending = [
-                t for t in market.trades()
-                if t["status"] != "concluida" and t["seller"] == self.wallet.address
-            ]
-        settled = []
-        for trade in pending:
-            if not trade.get("checkout_url"):
-                continue
-            try:
-                payments = market.find_payments(trade["id"])
-            except Exception:
-                continue
-            approved = [
-                p for p in payments
-                if p.get("status") in ("approved", "accredited")
-                and p.get("external_reference") == trade["id"]
-            ]
-            if approved:
-                with lock:
-                    market.settle_trade(trade["id"], self.wallet)
-                settled.append(trade["id"])
-        return settled
-
-    def _payment_monitor(self):
-        while True:
-            time.sleep(10)
-            try:
-                settled = self.check_pending_payments()
-            except Exception:
-                continue
-            if settled:
-                self.root.after(0, self._on_auto_settled, settled)
-
-    def _on_auto_settled(self, settled):
-        self.status(
-            f"Pagamento aprovado — {len(settled)} troca(s) concluída(s) automaticamente."
-        )
-        self.refresh()
 
     def show_qr(self, item: dict, title: str):
         import base64
@@ -861,6 +814,12 @@ class ClienteGUI:
             self.status("Selecione uma troca.", error=True)
             return
         trade_id = self.trades_tree.item(selected[0], "values")[0]
+        if not messagebox.askyesno(
+            "Solaris Coin",
+            "Confirme que o pagamento Pix foi recebido antes de liberar os SLS.",
+            parent=self.root,
+        ):
+            return
         self.busy = True
         self.status("Liquidando troca…")
 

@@ -216,15 +216,12 @@ class TestPortal(unittest.TestCase):
         self.assertIn("Troca", body)
         trade = self.market.trades()[0]
         gross = trade["gross_brl"]
-        self.assertEqual(trade["buyer_total_brl"], gross)
-        self.assertEqual(trade["seller_net_brl"], round(gross - self.market.fee(gross), 2))
+        total = round(gross + self.market.fee(gross), 2)
+        self.assertEqual(trade["buyer_total_brl"], total)
+        self.assertEqual(trade["seller_net_brl"], total)
+        self.assertTrue(trade["pix_code"].startswith("000201"))
 
-        with patch.object(
-            self.market,
-            "pay_seller",
-            return_value={"id": "payout-1", "status": "approved"},
-        ):
-            _, body = self.post("/settle", {"trade_id": trade["id"]})
+        _, body = self.post("/settle", {"trade_id": trade["id"]})
         self.assertIn("concluida", body)
         self.assertEqual(
             self.chain.balance(portal.wallet_of(entry).address),
@@ -233,7 +230,7 @@ class TestPortal(unittest.TestCase):
         self.assertEqual(self.market.trades()[0]["pix_payout"]["key"], "kai@example.com")
         self.assertEqual(
             self.market.trades()[0]["pix_payout"]["amount_brl"],
-            round(gross - self.market.fee(gross), 2),
+            total,
         )
 
 

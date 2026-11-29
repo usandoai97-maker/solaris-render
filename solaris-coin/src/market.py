@@ -26,6 +26,7 @@ from .config import (
     SLS_PRICE_BRL,
     WEEKLY_RELEASE,
 )
+from .pix import brcode
 from .transaction import Transaction
 from .wallet import Wallet
 
@@ -489,38 +490,19 @@ class Market:
             "sls_amount": offer["sls_amount"],
             "gross_brl": gross,
             "fee_brl": fee,
-            "buyer_total_brl": gross,
-            "seller_net_brl": money(gross - fee),
-            "status": "sem_token",
+            "buyer_total_brl": money(gross + fee),
+            "seller_net_brl": money(gross + fee),
+            "payment_method": "pix_direto",
+            "status": "aguardando_pagamento",
             "preference_id": None,
             "payment_id": None,
             "qr_code_base64": None,
-            "pix_code": None,
+            "pix_code": brcode(
+                offer["pix_key"], money(gross + fee), trade_id
+            ),
             "checkout_url": None,
             "created_at": int(time.time()),
         }
-        try:
-            payment = self.create_pix_payment(
-                trade["buyer_total_brl"],
-                f"{offer['sls_amount']} SLS de {offer['seller'][:10]}",
-                trade_id,
-            )
-            self._apply_pix(payment, trade)
-        except MarketError:
-            pass
-        if not (trade["qr_code_base64"] or trade["pix_code"]):
-            try:
-                pref = self._preference(
-                    f"{offer['sls_amount']} SLS de {offer['seller'][:10]}",
-                    trade["buyer_total_brl"],
-                    trade_id,
-                )
-                trade["preference_id"] = pref.get("id")
-                trade["checkout_url"] = pref.get("init_point") or pref.get("sandbox_init_point")
-                if trade["checkout_url"]:
-                    trade["status"] = "aguardando_pagamento"
-            except MarketError:
-                pass
         offer["status"] = "reservada"
         self.state["trades"].append(trade)
         self._save()
@@ -534,13 +516,6 @@ class Market:
             return trade
         if seller_wallet.address != trade["seller"]:
             raise MarketError("Carteira nao corresponde ao vendedor da oferta")
-        if payment_id:
-            payment = self.payment_status(payment_id)
-            if payment.get("status") not in ("approved", "accredited"):
-                raise MarketError("Pagamento ainda nao aprovado")
-        payout = self.pay_seller(
-            trade["pix_key"], trade["seller_net_brl"], trade["id"]
-        )
         txid = self._transfer(
             seller_wallet,
             trade["buyer"],
@@ -548,14 +523,12 @@ class Market:
         )
         trade["status"] = "concluida"
         trade["txid"] = txid
-        trade["payout_id"] = payout.get("id")
-        trade["payout_status"] = payout.get("status")
+        trade["payout_status"] = "pago_direto"
         trade["pix_payout"] = {
             "key": trade["pix_key"],
             "amount_brl": trade["seller_net_brl"],
-            "fee_discounted_brl": trade["fee_brl"],
-            "status": payout.get("status", "pendente"),
-            "payout_id": payout.get("id"),
+            "fee_included_brl": trade["fee_brl"],
+            "status": "pago_direto",
         }
         offer = next((o for o in self.state["offers"] if o["id"] == trade["offer_id"]), None)
         if offer:

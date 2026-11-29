@@ -59,24 +59,18 @@ Tudo roda em segundo plano; a janela não trava durante a criação da cobrança
 - Compra não tem cobrança. A venda tem a taxa configurada, exceto abaixo de R$ 1,00.
 - No início, 2.000 SLS estão liberados. Após a primeira compra, libera-se mais 2.000 SLS a cada semana, até completar os 20.000.000 do genesis.
 
-## Pagamento e transferência automática
+## Pagamento Pix direto ao vendedor
 
-Quando o comprador aceita uma oferta, o programa gera a cobrança no Mercado Pago com o QR do seu token. Um verificador em segundo plano consulta a aprovação a cada 10 segundos e, quando o pagamento é aprovado, **liquida a troca sozinho**: os SLS vão para o comprador e o valor líquido é registrado para a chave Pix do vendedor. Valores brutos abaixo de R$ 1,00 não têm cobrança; acima disso vale a taxa configurada.
+Nas trocas P2P o dinheiro **não passa por provedor nem por banco**: o programa gera um BR Code Pix válido (EMV) com a chave do vendedor e o valor total da compra. O comprador escaneia e paga direto na chave dele.
 
-A liquidação automática vale para ofertas criadas naquele dispositivo, porque é ele que guarda a chave do vendedor. O botão da aba Ofertas é **Pagar oferta (abrir QR)** — ele abre o QR na hora. Não existe mais botão manual de liquidação: a troca só fecha quando o Mercado Pago confirma um pagamento com o ID daquela troca.
+- O valor do QR já inclui a taxa de 1% embutida (comprador paga valor + taxa; vendedor recebe esse total)
+- O tipo da chave é detectado entre `EMAIL`, `CPF`, `CNPJ`, `PHONE` e `PIX_CODE`
+- O QR da troca abre na hora em **Pagar oferta (abrir QR)** e pode ser revisto na aba Trocas
+- Como o pagamento acontece fora do app, o vendedor confirma o recebimento com **Confirmar pagamento recebido** — só então os SLS são transferidos na cadeia
 
-O repasse ao vendedor usa `POST /v1/payouts`, com a chave Pix cadastrada na oferta e o valor líquido já com a taxa descontada. O tipo da chave é detectado entre `EMAIL`, `CPF`, `CNPJ`, `PHONE` e `PIX_CODE`. O valor mínimo de repasse é R$ 1,00.
+A compra de SLS do tesouro continua usando Mercado Pago (Pix ou cartão). O webhook `/webhook/mercadopago` confirma essas compras; trocas P2P não dependem dele.
 
-### Como habilitar o repasse em produção
-
-1. As chaves Ed25519 já foram geradas em `chaves/`: `mppublic.pem` e `mpprivate.pem`. A **pública** vai para o Mercado Pago; a **privada** fica só no servidor e está no `.gitignore`.
-2. No painel **Integrações** do Mercado Pago, abra a aplicação → **Credentials** → selecione **Produção** → **Ativar ambiente de produção**, informe setor e site, aceite os termos.
-3. Abra um chamado com a **equipe de Integrações** do Mercado Pago e envie o conteúdo de `chaves/mppublic.pem` para cadastro da assinatura. Não existe tela self-service para isso.
-4. Depois da aprovação, copie o **Access Token de produção** e coloque em `MERCADO_LIVRE_TOKEN`.
-5. No Render, **Secret Files** → **Add Secret File**: nome `mpprivate.pem`, conteúdo da chave privada. Ela fica em `/etc/secrets/mpprivate.pem`, que já é o valor de `MP_PRIVATE_KEY_PATH` no `render.yaml`.
-6. Mantenha `MP_TEST_TOKEN=false` e `MP_ENFORCE_SIGNATURE=true` (padrões do código). Para testar com token de teste, use `MP_TEST_TOKEN=true` e `MP_ENFORCE_SIGNATURE=false`.
-
-O código assina cada corpo de requisição `/v1/payouts` com Ed25519 e envia em `X-signature`. Sem o cadastro da chave pública no Mercado Pago, a API recusa com erro de assinatura — nesse caso a cobrança e o crédito dos SLS continuam, mas o Pix fica como instrução registrada.
+As chaves Ed25519 em `chaves/` e as variáveis `MP_PRIVATE_KEY_PATH`, `MP_TEST_TOKEN` e `MP_ENFORCE_SIGNATURE` ficaram para uma eventual habilitação de Payouts, mas **não são mais necessárias** para a troca entre pessoas.
 
 ## Recuperação
 

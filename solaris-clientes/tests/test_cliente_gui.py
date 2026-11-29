@@ -37,7 +37,7 @@ class TestClienteGUI(unittest.TestCase):
         self.assertEqual(gui.load_device(), device)
         self.assertEqual(gui.account_for(device)["address"], entry["address"])
 
-    def test_pagamento_aprovado_liquida_automaticamente(self):
+    def test_troca_pix_direto_e_liquidacao_manual(self):
         chain = Blockchain(data_dir=Path(self.tmp.name) / "chain")
         treasury = Wallet(GENESIS_PRIVATE_KEY)
         market = Market(chain, treasury, Path(self.tmp.name) / "market.json")
@@ -46,36 +46,18 @@ class TestClienteGUI(unittest.TestCase):
         market._transfer(treasury, seller.address, 20000 * COIN_UNITS)
         offer = market.create_offer(seller, "chave-pix", 20000)
         trade = market.accept_offer(offer["id"], buyer.address)
-        trade["checkout_url"] = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=1"
-        market._save()
+        self.assertTrue(trade["pix_code"].startswith("000201"))
 
-        with patch.object(gui, "market", market), patch.object(
-            market, "token", return_value="token-teste"
-        ), patch.object(
-            market,
-            "find_payments",
-            return_value=[
-                {
-                    "id": "pay-1",
-                    "status": "approved",
-                    "external_reference": trade["id"],
-                }
-            ],
-        ):
-            app = gui.ClienteGUI.__new__(gui.ClienteGUI)
-            app.wallet = seller
-            settled = app.check_pending_payments()
-
-        self.assertEqual(settled, [trade["id"]])
-        concluida = market.trades()[0]
+        concluida = market.settle_trade(trade["id"], seller)
         self.assertEqual(concluida["status"], "concluida")
         self.assertEqual(chain.balance(buyer.address), 20000 * COIN_UNITS)
         gross = concluida["gross_brl"]
-        self.assertEqual(concluida["buyer_total_brl"], gross)
-        net = round(gross - market.fee(gross), 2)
-        self.assertEqual(concluida["seller_net_brl"], net)
+        total = round(gross + market.fee(gross), 2)
+        self.assertEqual(concluida["buyer_total_brl"], total)
+        self.assertEqual(concluida["seller_net_brl"], total)
         self.assertEqual(concluida["pix_payout"]["key"], "chave-pix")
-        self.assertEqual(concluida["pix_payout"]["amount_brl"], net)
+        self.assertEqual(concluida["pix_payout"]["amount_brl"], total)
+        self.assertEqual(concluida["pix_payout"]["status"], "pago_direto")
 
     def test_senha_de_24_digitos_recupera_mesma_carteira(self):
         entry, device = gui.create_account()
