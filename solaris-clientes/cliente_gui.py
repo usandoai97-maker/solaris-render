@@ -26,6 +26,7 @@ else:
     sys.path.insert(0, str(config.CORE_ROOT))
 
 from src.blockchain import Blockchain  # noqa: E402
+from src.chat import Chat  # noqa: E402
 from src.market import Market  # noqa: E402
 from src.wallet import Wallet  # noqa: E402
 
@@ -60,6 +61,7 @@ def luhn_valid(number: str) -> bool:
 lock = threading.Lock()
 chain = Blockchain(data_dir=config.DATA_DIR / "chain")
 market = Market(chain, Wallet(), config.DATA_DIR / "market.json")
+chat = Chat(config.DATA_DIR / "chat.json")
 
 
 # ---------- estado local ----------
@@ -439,6 +441,9 @@ class ClienteGUI:
         ttk.Button(
             frame, text="Confirmar pagamento recebido", command=self.do_settle
         ).grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        ttk.Button(frame, text="Abrir chat da troca", command=self.do_chat).grid(
+            row=2, column=0, sticky="ew", pady=(6, 0)
+        )
 
     def _build_orders(self, parent):
         parent.columnconfigure(0, weight=1)
@@ -837,6 +842,68 @@ class ClienteGUI:
             self.refresh()
 
         self.run_async(work, done)
+
+    def do_chat(self):
+        selected = self.trades_tree.selection()
+        if not selected:
+            self.status("Selecione uma troca.", error=True)
+            return
+        trade_id = self.trades_tree.item(selected[0], "values")[0]
+        trade = next((t for t in market.trades() if t["id"] == trade_id), None)
+        if trade is None or self.wallet.address not in (
+            trade.get("buyer"), trade.get("seller")
+        ):
+            self.status("Você não participa desta troca.", error=True)
+            return
+
+        window = tk.Toplevel(self.root)
+        window.title("Chat da troca")
+        window.geometry("520x460")
+        window.configure(bg=BG)
+        area = tk.Text(window, height=16, bg="#ffffff", fg="#202020", wrap="word")
+        area.pack(fill="both", expand=True, padx=12, pady=12)
+        area.configure(state="disabled")
+        entrada = tk.StringVar()
+        ttk.Entry(window, textvariable=entrada).pack(fill="x", padx=12)
+
+        def renderizar():
+            with lock:
+                mensagens = chat.messages(trade_id)
+            area.configure(state="normal")
+            area.delete("1.0", "end")
+            for mensagem in mensagens:
+                quem = (
+                    "Você"
+                    if mensagem.get("from") == self.wallet.address
+                    else "Outro"
+                )
+                area.insert("end", f"{quem}: {mensagem.get('text', '')}\n")
+            area.configure(state="disabled")
+
+        def enviar():
+            texto = entrada.get().strip()
+            if not texto:
+                return
+            try:
+                with lock:
+                    chat.add(trade_id, self.wallet.address, texto)
+            except ValueError as exc:
+                self.status(str(exc), error=True)
+                return
+            entrada.set("")
+            renderizar()
+
+        ttk.Button(window, text="Enviar", command=enviar).pack(
+            fill="x", padx=12, pady=(8, 12)
+        )
+
+        def atualizar():
+            if window.winfo_exists():
+                renderizar()
+                window.after(3000, atualizar)
+
+        renderizar()
+        window.after(3000, atualizar)
 
     def do_show_qr(self):
         selected = self.orders_tree.selection()

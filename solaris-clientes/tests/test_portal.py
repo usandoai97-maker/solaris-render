@@ -85,7 +85,7 @@ class TestPortal(unittest.TestCase):
             return response.status, response.read().decode("utf-8")
 
     def test_dispositivo_cria_carteira(self):
-        status, body = self.get("/")
+        status, body = self.get("/entrar")
         self.assertEqual(status, 200)
         self.assertIn("Entrar neste dispositivo", body)
         status, body = self.get("/auth/device")
@@ -198,6 +198,28 @@ class TestPortal(unittest.TestCase):
         self.assertEqual(resposta["status"], "ok")
         self.assertEqual(resposta["tipo"], "troca")
         self.assertEqual(self.market.trades()[0]["status"], "concluida")
+
+    def test_chat_privado_entre_comprador_e_vendedor(self):
+        self.get("/auth/device")
+        entry = next(iter(portal.load_users()["accounts"].values()))
+        self.market._transfer(self.treasury, entry["address"], 20000 * COIN_UNITS)
+        self.post("/offer", {"pix_key": "kai@example.com", "amount": "20000"})
+        offer = next(o for o in self.market.offers() if o["status"] == "aberta")
+        self.post("/accept", {"offer_id": offer["id"]})
+        trade = self.market.trades()[0]
+
+        status, body = self.get(f"/chat/{trade['id']}")
+        self.assertEqual(status, 200)
+        self.assertIn("Chat da troca", body)
+
+        self.post(f"/chat/{trade['id']}", {"message": "pagamento enviado"})
+        _, body = self.get(f"/chat/{trade['id']}")
+        self.assertIn("pagamento enviado", body)
+
+        outsider = self._opener()
+        self.get("/auth/device", opener=outsider)
+        with self.assertRaises(Exception):
+            self.get(f"/chat/{trade['id']}", opener=outsider)
 
     def test_ciclo_de_oferta_compra_e_liquidacao(self):
         self.get("/auth/device")

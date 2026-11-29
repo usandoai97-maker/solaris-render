@@ -34,6 +34,7 @@ else:
     sys.path.insert(0, str(config.CORE_ROOT))
 
 from src.blockchain import Blockchain  # noqa: E402
+from src.chat import Chat  # noqa: E402
 from src.config import WALLET_FILE  # noqa: E402
 from src.market import Market  # noqa: E402
 from src.wallet import Wallet  # noqa: E402
@@ -51,6 +52,7 @@ market = Market(
     config.DATA_DIR / "market.json" if config.FROZEN else None,
 )
 lock = threading.Lock()
+chat = Chat(config.DATA_DIR / "chat.json")
 
 CSS = """
 body{margin:0;background:#0d1117;color:#e6edf3;font-family:'Segoe UI',sans-serif}
@@ -245,8 +247,44 @@ def download_page() -> str:
         recupera a mesma carteira em outro aparelho.</p>
         <a class="btn" href="/download/SolarisClienteGUI.exe">Baixar instalador (.exe)</a></div>
         <div class="card"><h2>Como usar</h2>
-        <p class="sub">1. Baixe e execute o arquivo. 2. Clique em “Entrar neste dispositivo”.
-        3. Compre SLS com Pix ou cartão. 4. Guarde a senha de 24 dígitos para trocar de aparelho.</p></div>""",
+        <p class="sub">1. Baixe e instale. 2. Entre neste dispositivo. 3. Compre SLS com Pix ou cartão.
+        4. Venda com Pix direto e converse com o comprador no chat privado da troca.
+        5. Guarde a senha de 24 dígitos para trocar de aparelho.</p></div>
+        <div class="card"><h2>Sem Python e sem .exe</h2>
+        <p class="sub">No repositório, o arquivo “Instalar e Abrir Cliente.bat” instala o Python
+        automaticamente e abre o aplicativo.</p></div>""",
+    )
+
+
+def chat_page(entry: dict, trade: dict, messages: list) -> str:
+    eu = entry["address"]
+    linhas = "".join(
+        "<p class='sub'>"
+        f"<b>{'Você' if m.get('from') == eu else 'Outro'}</b> — {esc(m.get('text', ''))}"
+        "</p>"
+        for m in messages
+    ) or "<p class='sub'>Nenhuma mensagem ainda.</p>"
+    body = (
+        f"<div class='card'><h2>Chat da troca {esc(trade['id'])}</h2>"
+        "<p class='sub'>Somente comprador e vendedor veem estas mensagens.</p>"
+        f"{linhas}</div>"
+        f"<div class='card'><form method='post' action='/chat/{esc(trade['id'])}'>"
+        "<label>Mensagem</label><input name='message' maxlength='500' required>"
+        "<button type='submit'>Enviar</button></form>"
+        f"<a href='/app'>Voltar</a> • "
+        f"<a href='/chat/{esc(trade['id'])}'>Atualizar</a></div>"
+    )
+    return page("Chat — Solaris Coin", body)
+
+
+def trade_for(entry: dict, trade_id: str):
+    return next(
+        (
+            t for t in market.trades()
+            if t["id"] == trade_id
+            and entry["address"] in (t.get("buyer"), t.get("seller"))
+        ),
+        None,
     )
 
 
@@ -291,9 +329,10 @@ def dashboard(entry: dict, identity: dict, message: str = "") -> str:
         f"<td>{esc(t['sls_amount'])}</td><td>R$ {esc(t['buyer_total_brl'])}</td>"
         f"<td>R$ {esc(t['seller_net_brl'])}</td>"
         f"<td>{esc(t['status'])}</td>"
-        f"<td><form method='post' action='/settle'>"
+        f"<td><a href='/chat/{esc(t['id'])}'>Chat</a> "
+        f"<form method='post' action='/settle'>"
         f"<input type='hidden' name='trade_id' value='{esc(t['id'])}'>"
-        f"<button type='submit'>Liquidar</button></form></td></tr>"
+        f"<button type='submit'>Confirmar pagamento</button></form></td></tr>"
         for t in trades
     ) or "<tr><td colspan='7'>Nenhuma troca.</td></tr>"
 
@@ -537,6 +576,20 @@ class Handler(BaseHTTPRequestHandler):
                 identity = {"account_id": entry["account_id"], "device_id": device_id}
                 self._redirect("/app", device_cookie(identity))
                 return
+            if path.startswith("/chat/"):
+                entry = self._account()
+                if entry is None:
+                    return
+                trade_id = path[len("/chat/"):]
+                trade = trade_for(entry, trade_id)
+                if trade is None:
+                    return self._send(
+                        404, page("Erro", "<p>Troca nao encontrada.</p>")
+                    )
+                with lock:
+                    mensagens = chat.messages(trade_id)
+                self._send(200, chat_page(entry, trade, mensagens))
+                return
             if path == "/app":
                 entry = self._account()
                 if entry is None:
@@ -577,6 +630,25 @@ class Handler(BaseHTTPRequestHandler):
         expected = csrf_from(self.headers.get("Cookie", ""))
         if not expected or not hmac.compare_digest(fields.get("csrf", ""), expected):
             return self._send(403, page("Erro", "<p>Requisicao invalida.</p>"))
+
+        if path.startswith("/chat/"):
+            entry = self._account()
+            if entry is None:
+                return
+            trade_id = path[len("/chat/"):]
+            trade = trade_for(entry, trade_id)
+            if trade is None:
+                return self._send(
+                    404, page("Erro", "<p>Troca nao encontrada.</p>")
+                )
+            try:
+                with lock:
+                    chat.add(trade_id, entry["address"], fields.get("message", ""))
+            except ValueError as exc:
+                self._send(400, page("Erro", f"<p>{esc(exc)}</p>"))
+                return
+            self._redirect("/chat/" + urllib.parse.quote(trade_id))
+            return
 
         if path == "/recovery/login":
             code = re.sub(r"\D", "", fields.get("code", ""))
