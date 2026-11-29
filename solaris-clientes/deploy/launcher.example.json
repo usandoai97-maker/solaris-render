@@ -1,0 +1,6 @@
+{
+  "modo": "ssh",
+  "host": "usuario@IP_DA_VM",
+  "comando": "sudo systemctl restart solaris",
+  "health_url": "http://IP_DA_VM/health"
+}

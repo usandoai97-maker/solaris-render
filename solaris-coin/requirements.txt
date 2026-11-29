@@ -1,0 +1,2 @@
+# Nenhuma dependencia externa. Python 3.9+ (usa pow(a, -1, m) e pathlib).
+# O no HTTP usa apenas a biblioteca padrao http.server.
