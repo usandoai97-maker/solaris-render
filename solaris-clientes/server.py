@@ -583,6 +583,19 @@ class Handler(BaseHTTPRequestHandler):
                     "application/octet-stream",
                     filename,
                 )
+            if path.startswith("/video/"):
+                filename = path[len("/video/"):]
+                permitidos = {
+                    "solaris-tiktok.mp4",
+                    "solaris-tiktok-2.mp4",
+                    "solaris-tiktok-3.mp4",
+                }
+                if filename not in permitidos:
+                    return self._send(404, page("Erro", "<p>Video nao encontrado.</p>"))
+                arquivo = config.ROOT / "videos" / filename
+                if not arquivo.is_file():
+                    return self._send(404, page("Erro", "<p>Video nao encontrado.</p>"))
+                return self._send_bytes(arquivo.read_bytes(), "video/mp4")
             if path == "/auth/device":
                 entry, device_id = create_account()
                 identity = {"account_id": entry["account_id"], "device_id": device_id}
