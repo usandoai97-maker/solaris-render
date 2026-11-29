@@ -1,5 +1,6 @@
 # language: Python 3.9+, file: src/market.py — compras via Mercado Pago e trocas P2P com taxa de 0,1%
 """Mercado da Solaris Coin: cobrancas, ofertas, Pix e repasse com desconto da taxa."""
+import base64
 import json
 import os
 import re
@@ -91,6 +92,21 @@ class Market:
                     return value.strip().strip('"').strip("'")
         return ""
 
+    def _payout_signature(self, body: bytes) -> str:
+        """Assina o body do payout com a chave privada Ed25519."""
+        path = os.environ.get("MP_PRIVATE_KEY_PATH", "").strip()
+        if not path or not Path(path).exists():
+            return ""
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+
+        key = serialization.load_pem_private_key(
+            Path(path).read_bytes(), password=None
+        )
+        if not isinstance(key, ed25519.Ed25519PrivateKey):
+            raise MarketError("A chave privada do payout deve ser Ed25519")
+        return base64.b64encode(key.sign(body)).decode("ascii")
+
     def _api(self, method: str, route: str, payload: dict = None, extra_headers: dict = None) -> dict:
         token = self.token()
         if not token:
@@ -104,6 +120,14 @@ class Market:
         }
         if extra_headers:
             headers.update(extra_headers)
+        if route == "/v1/payouts" and body is not None:
+            signature = self._payout_signature(body)
+            if signature:
+                headers["X-signature"] = signature
+                headers["X-enforce-signature"] = os.environ.get(
+                    "MP_ENFORCE_SIGNATURE", "true"
+                )
+                headers["X-test-token"] = os.environ.get("MP_TEST_TOKEN", "false")
         request = urllib.request.Request(
             MP_API_BASE + route, data=body, headers=headers, method=method
         )
@@ -257,9 +281,6 @@ class Market:
             "X-test-token": os.environ.get("MP_TEST_TOKEN", "false"),
             "X-enforce-signature": os.environ.get("MP_ENFORCE_SIGNATURE", "false"),
         }
-        signature = os.environ.get("MP_PAYOUT_SIGNATURE", "").strip()
-        if signature:
-            headers["X-signature"] = signature
         if MP_NOTIFICATION_URL:
             payload["config"] = {"notification_url": MP_NOTIFICATION_URL}
         return self._api("POST", "/v1/payouts", payload, headers)

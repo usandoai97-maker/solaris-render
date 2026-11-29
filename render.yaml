@@ -14,5 +14,7 @@ services:
         value: /tmp/solaris-data
       - key: MERCADO_LIVRE_TOKEN
         sync: false
+      - key: MP_PRIVATE_KEY_PATH
+        value: /etc/secrets/mpprivate.pem
       - key: SESSION_SECRET
         generateValue: true
