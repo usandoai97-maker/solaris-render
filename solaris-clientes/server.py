@@ -585,12 +585,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if path.startswith("/video/"):
                 filename = path[len("/video/"):]
-                permitidos = {
-                    "solaris-tiktok.mp4",
-                    "solaris-tiktok-2.mp4",
-                    "solaris-tiktok-3.mp4",
-                }
-                if filename not in permitidos:
+                if not re.fullmatch(r"[A-Za-z0-9._-]+\.mp4", filename):
                     return self._send(404, page("Erro", "<p>Video nao encontrado.</p>"))
                 arquivo = config.ROOT / "videos" / filename
                 if not arquivo.is_file():
