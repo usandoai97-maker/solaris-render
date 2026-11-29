@@ -70,16 +70,20 @@ class TestMarket(unittest.TestCase):
         self.assertEqual(offer["brl_per_sls"], self.market.current_price())
         gross = round(20000 * offer["brl_per_sls"], 2)
         self.assertEqual(trade["gross_brl"], gross)
-        self.assertEqual(trade["buyer_total_brl"], gross)
-        self.assertEqual(trade["seller_net_brl"], round(gross - self.market.fee(gross), 2))
+        total = round(gross + self.market.fee(gross), 2)
+        self.assertEqual(trade["buyer_total_brl"], total)
+        self.assertEqual(trade["seller_net_brl"], gross)
+        self.assertEqual(trade["pix_amount_brl"], gross)
+        self.assertTrue(trade["pix_code"].startswith("000201"))
 
+        trade["taxa_paga"] = True
+        self.market._save()
         settled = self.market.settle_trade(trade["id"], seller)
         self.assertEqual(settled["status"], "concluida")
         self.assertEqual(self.chain.balance(buyer.address), 20000 * COIN_UNITS)
         self.assertEqual(settled["pix_payout"]["key"], "kai@example.com")
-        self.assertEqual(
-            settled["pix_payout"]["amount_brl"], round(gross - self.market.fee(gross), 2)
-        )
+        self.assertEqual(settled["pix_payout"]["amount_brl"], gross)
+        self.assertEqual(settled["pix_payout"]["status"], "pago_direto")
 
     def test_oferta_com_desconto(self):
         seller = Wallet("88" * 32)
@@ -140,11 +144,10 @@ class TestMarket(unittest.TestCase):
         self.market._transfer(self.treasury, seller.address, 100 * COIN_UNITS)
         with patch.dict(os.environ, {MP_TOKEN_ENV: ""}):
             offer = self.market.create_offer(seller, "chave-pix", 10)
-        with patch.object(self.market, "create_pix_payment", return_value=pagamento):
-            trade = self.market.accept_offer(offer["id"], buyer.address)
-        self.assertEqual(trade["qr_code_base64"], "aGVsbG8=")
-        self.assertEqual(trade["pix_code"], "0002012658BRCODE")
-        self.assertEqual(trade["status"], "aguardando_pagamento")
+        trade = self.market.accept_offer(offer["id"], buyer.address)
+        self.assertIsNone(trade["qr_code_base64"])
+        self.assertTrue(trade["pix_code"].startswith("000201"))
+        self.assertEqual(trade["status"], "pronto_para_pix")
 
     def test_preco_sobe_em_lote_horario(self):
         buyer = Wallet()

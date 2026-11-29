@@ -264,7 +264,15 @@ def chat_page(entry: dict, trade: dict, messages: list) -> str:
     ) or "<p class='sub'>Nenhuma mensagem ainda.</p>"
     body = (
         f"<div class='card'><h2>Chat da troca {esc(trade['id'])}</h2>"
-        "<p class='sub'>Somente comprador e vendedor veem estas mensagens.</p>"
+        f"<p class='sub'>Pix direto ao vendedor: R$ {float(trade.get('pix_amount_brl', trade['buyer_total_brl'])):.2f}</p>"
+        f"<p class='sub'>Taxa 1%: R$ {esc(trade['fee_brl'])} — "
+        + ("paga" if trade.get("taxa_paga") else "pendente")
+        + "</p>"
+        + (
+            f"<p class='sub'><a href='{esc(trade['fee_url'])}'>Pagar taxa no site</a></p>"
+            if trade.get("fee_url") and not trade.get("taxa_paga") else ""
+        )
+        + "<p class='sub'>Somente comprador e vendedor veem estas mensagens.</p>"
         f"{linhas}</div>"
         f"<div class='card'><form method='post' action='/chat/{esc(trade['id'])}'>"
         "<label>Mensagem</label><input name='message' maxlength='500' required>"
@@ -328,9 +336,15 @@ def dashboard(entry: dict, identity: dict, message: str = "") -> str:
         f"<td>R$ {esc(t['seller_net_brl'])}</td>"
         f"<td>{esc(t['status'])}</td>"
         f"<td><a href='/chat/{esc(t['id'])}'>Chat</a> "
-        f"<form method='post' action='/settle'>"
+        + (
+            f"<a href='{esc(t['fee_url'])}'>Pagar taxa 1%</a> "
+            if t.get("fee_url") and not t.get("taxa_paga") else ""
+        )
+        + f"<form method='post' action='/settle'>"
         f"<input type='hidden' name='trade_id' value='{esc(t['id'])}'>"
-        f"<button type='submit'>Confirmar pagamento</button></form></td></tr>"
+        f"<input name='confirm_amount' size='9' required "
+        f"placeholder='R$ {float(t['buyer_total_brl']):.2f}'>"
+        f"<button type='submit'>Confirmar</button></form></td></tr>"
         for t in trades
     ) or "<tr><td colspan='7'>Nenhuma troca.</td></tr>"
 
@@ -843,8 +857,31 @@ class Handler(BaseHTTPRequestHandler):
                     f"vendedor recebe R$ {trade['seller_net_brl']} no Pix."
                 )
             elif path == "/settle":
+                trade = next(
+                    (t for t in market.trades() if t["id"] == fields.get("trade_id", "")),
+                    None,
+                )
+                if trade is None:
+                    self._send(400, page("Erro", "<p>Troca nao encontrada.</p>"))
+                    return
+                try:
+                    informado = float(fields.get("confirm_amount", "").replace(",", "."))
+                except ValueError:
+                    informado = -1.0
+                esperado = float(trade.get("pix_amount_brl", trade["buyer_total_brl"]))
+                if abs(informado - esperado) > 0.005:
+                    self._send(
+                        400,
+                        page(
+                            "Erro",
+                            f"<p>Confirme o valor exato recebido: R$ {esperado:.2f}.</p>",
+                            "Valor divergente.",
+                            True,
+                        ),
+                    )
+                    return
                 with lock:
-                    trade = market.settle_trade(fields.get("trade_id", ""), wallet)
+                    trade = market.settle_trade(trade["id"], wallet)
                 payout = trade.get("pix_payout", {})
                 message = (
                     f"Troca {trade['id']} concluida. Pix {payout.get('key', '')} "
@@ -904,21 +941,20 @@ def process_webhook(payload: dict) -> dict:
         market.confirm_purchase(external, payment_id)
         return {"status": "ok", "tipo": "compra", "id": external}
 
+    if external.startswith("fee-"):
+        trade_id = external[len("fee-"):]
+        with lock:
+            trade = next((t for t in market.trades() if t["id"] == trade_id), None)
+            if trade is None or trade["status"] == "concluida":
+                return {"status": "ignored", "id": trade_id}
+            trade["taxa_paga"] = True
+            trade["status"] = "pronto_para_pix"
+            trade["fee_payment_id"] = payment_id
+            market._save()
+        return {"status": "ok", "tipo": "taxa", "id": trade_id}
+
     if external.startswith("trade-"):
-        trade = next((t for t in market.trades() if t["id"] == external), None)
-        if trade is None or trade["status"] == "concluida":
-            return {"status": "ignored", "id": external}
-        with lock:
-            users = load_users()
-        entry = next(
-            (a for a in users["accounts"].values() if a["address"] == trade["seller"]),
-            None,
-        )
-        if entry is None:
-            return {"status": "vendedor_desconhecido", "id": external}
-        with lock:
-            market.settle_trade(trade["id"], wallet_of(entry))
-        return {"status": "ok", "tipo": "troca", "id": external}
+        return {"status": "ignored", "id": external}
 
     return {"status": "ignored", "external_reference": external}
 

@@ -185,19 +185,14 @@ class TestPortal(unittest.TestCase):
             self.market,
             "payment_status",
             return_value={"status": "approved", "external_reference": trade["id"]},
-        ), patch.object(
-            self.market,
-            "pay_seller",
-            return_value={"id": "payout-1", "status": "approved"},
         ):
             status, resposta = self.post_json(
                 "/webhook/mercadopago", {"id": "pay-1"}
             )
 
         self.assertEqual(status, 200)
-        self.assertEqual(resposta["status"], "ok")
-        self.assertEqual(resposta["tipo"], "troca")
-        self.assertEqual(self.market.trades()[0]["status"], "concluida")
+        self.assertEqual(resposta["status"], "ignored")
+        self.assertNotEqual(self.market.trades()[0]["status"], "concluida")
 
     def test_chat_privado_entre_comprador_e_vendedor(self):
         self.get("/auth/device")
@@ -221,6 +216,33 @@ class TestPortal(unittest.TestCase):
         with self.assertRaises(Exception):
             self.get(f"/chat/{trade['id']}", opener=outsider)
 
+    def test_webhook_marca_taxa_paga(self):
+        self.get("/auth/device")
+        entry = next(iter(portal.load_users()["accounts"].values()))
+        self.market._transfer(self.treasury, entry["address"], 20000 * COIN_UNITS)
+        self.post("/offer", {"pix_key": "kai@example.com", "amount": "20000"})
+        offer = next(o for o in self.market.offers() if o["status"] == "aberta")
+        self.post("/accept", {"offer_id": offer["id"]})
+        trade = self.market.trades()[0]
+        self.assertFalse(trade["taxa_paga"])
+
+        with patch.object(
+            self.market,
+            "payment_status",
+            return_value={
+                "status": "approved",
+                "external_reference": "fee-" + trade["id"],
+            },
+        ):
+            status, resposta = self.post_json(
+                "/webhook/mercadopago", {"id": "pay-taxa"}
+            )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(resposta["tipo"], "taxa")
+        self.assertTrue(self.market.trades()[0]["taxa_paga"])
+        self.assertEqual(self.market.trades()[0]["status"], "pronto_para_pix")
+
     def test_ciclo_de_oferta_compra_e_liquidacao(self):
         self.get("/auth/device")
         entry = next(iter(portal.load_users()["accounts"].values()))
@@ -240,10 +262,16 @@ class TestPortal(unittest.TestCase):
         gross = trade["gross_brl"]
         total = round(gross + self.market.fee(gross), 2)
         self.assertEqual(trade["buyer_total_brl"], total)
-        self.assertEqual(trade["seller_net_brl"], total)
+        self.assertEqual(trade["seller_net_brl"], gross)
+        self.assertEqual(trade["pix_amount_brl"], gross)
         self.assertTrue(trade["pix_code"].startswith("000201"))
 
-        _, body = self.post("/settle", {"trade_id": trade["id"]})
+        trade["taxa_paga"] = True
+        self.market._save()
+        _, body = self.post(
+            "/settle",
+            {"trade_id": trade["id"], "confirm_amount": f"{gross:.2f}"},
+        )
         self.assertIn("concluida", body)
         self.assertEqual(
             self.chain.balance(portal.wallet_of(entry).address),
@@ -252,7 +280,7 @@ class TestPortal(unittest.TestCase):
         self.assertEqual(self.market.trades()[0]["pix_payout"]["key"], "kai@example.com")
         self.assertEqual(
             self.market.trades()[0]["pix_payout"]["amount_brl"],
-            total,
+            gross,
         )
 
 

@@ -491,18 +491,33 @@ class Market:
             "gross_brl": gross,
             "fee_brl": fee,
             "buyer_total_brl": money(gross + fee),
-            "seller_net_brl": money(gross + fee),
+            "pix_amount_brl": gross,
+            "seller_net_brl": gross,
             "payment_method": "pix_direto",
-            "status": "aguardando_pagamento",
+            "status": "pronto_para_pix",
+            "taxa_paga": fee == 0,
+            "fee_reference": None,
+            "fee_url": None,
             "preference_id": None,
             "payment_id": None,
             "qr_code_base64": None,
-            "pix_code": brcode(
-                offer["pix_key"], money(gross + fee), trade_id
-            ),
+            "pix_code": brcode(offer["pix_key"], gross, trade_id),
             "checkout_url": None,
             "created_at": int(time.time()),
         }
+        if fee > 0:
+            referencia = "fee-" + trade_id
+            try:
+                pref = self._preference("Taxa Solaris Coin", fee, referencia)
+                trade["fee_url"] = (
+                    pref.get("init_point") or pref.get("sandbox_init_point")
+                )
+                trade["preference_id"] = pref.get("id")
+                trade["fee_reference"] = referencia
+                if trade["fee_url"]:
+                    trade["status"] = "aguardando_taxa"
+            except MarketError:
+                pass
         offer["status"] = "reservada"
         self.state["trades"].append(trade)
         self._save()
@@ -516,6 +531,8 @@ class Market:
             return trade
         if seller_wallet.address != trade["seller"]:
             raise MarketError("Carteira nao corresponde ao vendedor da oferta")
+        if not trade.get("taxa_paga", False):
+            raise MarketError("Taxa de 1% ainda nao foi paga no site")
         txid = self._transfer(
             seller_wallet,
             trade["buyer"],

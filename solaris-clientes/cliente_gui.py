@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 import config
 
@@ -802,11 +802,18 @@ class ClienteGUI:
 
         def done(trade):
             self.busy = False
-            if trade.get("qr_code_base64") or trade.get("pix_code") or trade.get("checkout_url"):
+            if trade.get("fee_url") and not trade.get("taxa_paga"):
+                messagebox.showinfo(
+                    "Solaris Coin",
+                    f"Pague a taxa de 1% no site antes de liberar os SLS:\n"
+                    f"{trade['fee_url']}",
+                    parent=self.root,
+                )
+            if trade.get("pix_code") or trade.get("qr_code_base64"):
                 self.show_qr(trade, "QR do pagamento")
-                self.status(f"Cobrança {trade['id']} — QR gerado.")
+                self.status(f"Troca {trade['id']} — QR Pix gerado.")
             else:
-                self.status("Sem QR de pagamento — configure o token.", error=True)
+                self.status("Sem QR de pagamento.", error=True)
             self.refresh()
 
         self.run_async(work, done)
@@ -819,11 +826,24 @@ class ClienteGUI:
             self.status("Selecione uma troca.", error=True)
             return
         trade_id = self.trades_tree.item(selected[0], "values")[0]
-        if not messagebox.askyesno(
+        trade = next((t for t in market.trades() if t["id"] == trade_id), None)
+        if trade is None:
+            self.status("Troca nao encontrada.", error=True)
+            return
+        esperado = float(trade.get("pix_amount_brl", trade["buyer_total_brl"]))
+        recebido = simpledialog.askstring(
             "Solaris Coin",
-            "Confirme que o pagamento Pix foi recebido antes de liberar os SLS.",
+            f"Digite o valor exato recebido no Pix (R$ {esperado:.2f}):",
             parent=self.root,
-        ):
+        )
+        if recebido is None:
+            return
+        try:
+            valor = float(recebido.strip().replace(",", "."))
+        except ValueError:
+            valor = -1.0
+        if abs(valor - esperado) > 0.005:
+            self.status(f"Valor divergente. Esperado: R$ {esperado:.2f}.", error=True)
             return
         self.busy = True
         self.status("Liquidando troca…")
@@ -860,6 +880,15 @@ class ClienteGUI:
         window.title("Chat da troca")
         window.geometry("520x460")
         window.configure(bg=BG)
+        status_taxa = "paga" if trade.get("taxa_paga") else "pendente"
+        ttk.Label(
+            window,
+            text=(
+                f"Pix: R$ {float(trade.get('pix_amount_brl', trade['buyer_total_brl'])):.2f}"
+                f" • taxa 1%: {status_taxa}"
+            ),
+            style="Muted.TLabel",
+        ).pack(anchor="w", padx=12, pady=(10, 0))
         area = tk.Text(window, height=16, bg="#ffffff", fg="#202020", wrap="word")
         area.pack(fill="both", expand=True, padx=12, pady=12)
         area.configure(state="disabled")

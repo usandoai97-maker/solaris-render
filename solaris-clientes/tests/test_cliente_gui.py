@@ -48,15 +48,17 @@ class TestClienteGUI(unittest.TestCase):
         trade = market.accept_offer(offer["id"], buyer.address)
         self.assertTrue(trade["pix_code"].startswith("000201"))
 
+        trade["taxa_paga"] = True
+        market._save()
         concluida = market.settle_trade(trade["id"], seller)
         self.assertEqual(concluida["status"], "concluida")
         self.assertEqual(chain.balance(buyer.address), 20000 * COIN_UNITS)
         gross = concluida["gross_brl"]
         total = round(gross + market.fee(gross), 2)
         self.assertEqual(concluida["buyer_total_brl"], total)
-        self.assertEqual(concluida["seller_net_brl"], total)
+        self.assertEqual(concluida["seller_net_brl"], gross)
         self.assertEqual(concluida["pix_payout"]["key"], "chave-pix")
-        self.assertEqual(concluida["pix_payout"]["amount_brl"], total)
+        self.assertEqual(concluida["pix_payout"]["amount_brl"], gross)
         self.assertEqual(concluida["pix_payout"]["status"], "pago_direto")
 
     def test_senha_de_24_digitos_recupera_mesma_carteira(self):
