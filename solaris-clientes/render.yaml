@@ -14,9 +14,5 @@ services:
         value: /tmp/solaris-data
       - key: MERCADO_LIVRE_TOKEN
         sync: false
-      - key: MP_PAYER_EMAIL
-        sync: false
-      - key: MP_PAYER_CPF
-        sync: false
       - key: SESSION_SECRET
         generateValue: true

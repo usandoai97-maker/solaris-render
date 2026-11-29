@@ -79,14 +79,7 @@ O QR de pagamento depende do link de cobrança. O token não vai dentro do `.exe
 MERCADO_LIVRE_TOKEN=APP_USR-...
 ```
 
-O Mercado Pago exige dados do pagador para emitir o Pix. Se a cobrança for recusada com `rejected_high_risk`, complete o mesmo `.env` com:
-
-```
-MP_PAYER_EMAIL=seu-email@gmail.com
-MP_PAYER_CPF=seu-cpf-somente-numeros
-```
-
-São dados locais, usados apenas para criar o pagamento. Depois reinicie o programa.
+Não é obrigatório informar e-mail ou CPF do pagador. Sem eles o QR é gerado normalmente; o Mercado Pago pode recusar a cobrança com `rejected_high_risk`, mas isso não impede o programa de funcionar.
 
 Sem token, o programa avisa que não há QR de pagamento. `data/` está no `.gitignore`.
 
@@ -104,7 +97,7 @@ Sem token, o programa avisa que não há QR de pagamento. `data/` está no `.git
 1. Crie conta pessoal em https://render.com/ (pode entrar com Google ou GitHub)
 2. Envie um repositório com as pastas `solaris-coin` e `solaris-clientes` na raiz
 3. **New → Web Service** → selecione o repositório; o `render.yaml` é detectado automaticamente
-4. No painel, preencha `MERCADO_LIVRE_TOKEN`, `MP_PAYER_EMAIL` e `MP_PAYER_CPF`
+4. No painel, preencha apenas `MERCADO_LIVRE_TOKEN`
 5. Deploy. A URL será `https://solaris-clientes.onrender.com`
 
 O `render.yaml` já define `HOST=0.0.0.0`, health check em `/health` e `SOLARIS_DATA_DIR=/tmp/solaris-data`. O disco do plano free é temporário: quando o serviço dorme ou reinicia, contas e cadeia voltam ao estado inicial. O serviço também dorme após inatividade e acorda na primeira visita.
