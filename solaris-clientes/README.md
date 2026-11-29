@@ -65,7 +65,16 @@ A liquidação automática vale para ofertas criadas naquele dispositivo, porque
 
 O repasse ao vendedor usa `POST /v1/payouts`, com a chave Pix cadastrada na oferta e o valor líquido já com a taxa descontada. O tipo da chave é detectado entre `EMAIL`, `CPF`, `CNPJ`, `PHONE` e `PIX_CODE`. O valor mínimo de repasse é R$ 1,00.
 
-Para produção, o Mercado Pago exige habilitação de **Payouts** para a conta e um par de chaves com assinatura `X-signature`. Sem essa habilitação a API recusa o repasse — a cobrança e o crédito dos SLS continuam funcionando, mas o dinheiro fica como instrução registrada. As variáveis opcionais são `MP_TEST_TOKEN`, `MP_ENFORCE_SIGNATURE` e `MP_PAYOUT_SIGNATURE`.
+### Como habilitar o repasse em produção
+
+1. As chaves Ed25519 já foram geradas em `chaves/`: `mppublic.pem` e `mpprivate.pem`. A **pública** vai para o Mercado Pago; a **privada** fica só no servidor e está no `.gitignore`.
+2. No painel **Integrações** do Mercado Pago, abra a aplicação → **Credentials** → selecione **Produção** → **Ativar ambiente de produção**, informe setor e site, aceite os termos.
+3. Abra um chamado com a **equipe de Integrações** do Mercado Pago e envie o conteúdo de `chaves/mppublic.pem` para cadastro da assinatura. Não existe tela self-service para isso.
+4. Depois da aprovação, copie o **Access Token de produção** e coloque em `MERCADO_LIVRE_TOKEN`.
+5. No Render, **Secret Files** → **Add Secret File**: nome `mpprivate.pem`, conteúdo da chave privada. Ela fica em `/etc/secrets/mpprivate.pem`, que já é o valor de `MP_PRIVATE_KEY_PATH` no `render.yaml`.
+6. Mantenha `MP_TEST_TOKEN=false` e `MP_ENFORCE_SIGNATURE=true` (padrões do código). Para testar com token de teste, use `MP_TEST_TOKEN=true` e `MP_ENFORCE_SIGNATURE=false`.
+
+O código assina cada corpo de requisição `/v1/payouts` com Ed25519 e envia em `X-signature`. Sem o cadastro da chave pública no Mercado Pago, a API recusa com erro de assinatura — nesse caso a cobrança e o crédito dos SLS continuam, mas o Pix fica como instrução registrada.
 
 ## Recuperação
 
