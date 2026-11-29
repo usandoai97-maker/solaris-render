@@ -250,9 +250,7 @@ def download_page() -> str:
         <p class="sub">1. Baixe e instale. 2. Entre neste dispositivo. 3. Compre SLS com Pix ou cartão.
         4. Venda com Pix direto e converse com o comprador no chat privado da troca.
         5. Guarde a senha de 24 dígitos para trocar de aparelho.</p></div>
-        <div class="card"><h2>Sem Python e sem .exe</h2>
-        <p class="sub">No repositório, o arquivo “Instalar e Abrir Cliente.bat” instala o Python
-        automaticamente e abre o aplicativo.</p></div>""",
+        """,
     )
 
 
