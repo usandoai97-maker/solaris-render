@@ -488,6 +488,13 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.parse_qs(raw)
         return {key: values[0].strip() for key, values in parsed.items()}
 
+    def _json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length", 0))
+        if length > 16384:
+            raise ValueError("corpo muito grande")
+        raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+        return json.loads(raw)
+
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -550,6 +557,17 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if not rate_allowed(self.client_address[0]):
             return self._send(429, "Muitas requisicoes.", "text/plain; charset=utf-8")
+        if path == "/webhook/mercadopago":
+            try:
+                payload = self._json_body()
+                result = process_webhook(payload)
+                return self._send(
+                    200, json.dumps(result), "application/json; charset=utf-8"
+                )
+            except Exception as exc:
+                return self._send(
+                    500, json.dumps({"error": str(exc)}), "application/json; charset=utf-8"
+                )
         try:
             fields = self._fields()
         except ValueError as exc:
@@ -794,6 +812,43 @@ class SolarisHTTPServer(ThreadingHTTPServer):
         if self.address_family == socket.AF_INET6:
             self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
         super().server_bind()
+
+
+def process_webhook(payload: dict) -> dict:
+    """Notificacao do Mercado Pago: confirma compras e liquida trocas aprovadas."""
+    payment_id = (
+        payload.get("data", {}).get("id")
+        or payload.get("id")
+        or payload.get("payment_id")
+    )
+    if not payment_id:
+        return {"status": "ignored", "reason": "sem payment_id"}
+    payment = market.payment_status(payment_id)
+    if payment.get("status") not in ("approved", "accredited"):
+        return {"status": "pendente", "payment_status": payment.get("status")}
+    external = payment.get("external_reference") or ""
+
+    if external.startswith("purchase-"):
+        market.confirm_purchase(external, payment_id)
+        return {"status": "ok", "tipo": "compra", "id": external}
+
+    if external.startswith("trade-"):
+        trade = next((t for t in market.trades() if t["id"] == external), None)
+        if trade is None or trade["status"] == "concluida":
+            return {"status": "ignored", "id": external}
+        with lock:
+            users = load_users()
+        entry = next(
+            (a for a in users["accounts"].values() if a["address"] == trade["seller"]),
+            None,
+        )
+        if entry is None:
+            return {"status": "vendedor_desconhecido", "id": external}
+        with lock:
+            market.settle_trade(trade["id"], wallet_of(entry))
+        return {"status": "ok", "tipo": "troca", "id": external}
+
+    return {"status": "ignored", "external_reference": external}
 
 
 def main() -> None:

@@ -16,5 +16,7 @@ services:
         sync: false
       - key: MP_PRIVATE_KEY_PATH
         value: /etc/secrets/mpprivate.pem
+      - key: MP_NOTIFICATION_URL
+        value: https://solaris-render.onrender.com/webhook/mercadopago
       - key: SESSION_SECRET
         generateValue: true

@@ -1,5 +1,6 @@
 # language: Python 3.9+, file: tests/test_portal.py — testes do portal por dispositivo
 import http.cookiejar
+import json
 import os
 import re
 import sys
@@ -58,6 +59,17 @@ class TestPortal(unittest.TestCase):
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
         opener.jar = jar
         return opener
+
+    def post_json(self, path, payload, opener=None):
+        client = opener or self.opener
+        request = urllib.request.Request(
+            self.base + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with client.open(request, timeout=5) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
 
     def get(self, path, opener=None):
         with (opener or self.opener).open(self.base + path, timeout=5) as response:
@@ -160,6 +172,33 @@ class TestPortal(unittest.TestCase):
         self.assertIn("data:image/svg+xml;base64", body)
         self.assertIn("QR code do pagamento", body)
 
+    def test_webhook_liquida_troca_aprovada(self):
+        self.get("/auth/device")
+        entry = next(iter(portal.load_users()["accounts"].values()))
+        self.market._transfer(self.treasury, entry["address"], 20000 * COIN_UNITS)
+        self.post("/offer", {"pix_key": "kai@example.com", "amount": "20000"})
+        offer = next(o for o in self.market.offers() if o["status"] == "aberta")
+        self.post("/accept", {"offer_id": offer["id"]})
+        trade = self.market.trades()[0]
+
+        with patch.object(
+            self.market,
+            "payment_status",
+            return_value={"status": "approved", "external_reference": trade["id"]},
+        ), patch.object(
+            self.market,
+            "pay_seller",
+            return_value={"id": "payout-1", "status": "approved"},
+        ):
+            status, resposta = self.post_json(
+                "/webhook/mercadopago", {"id": "pay-1"}
+            )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(resposta["status"], "ok")
+        self.assertEqual(resposta["tipo"], "troca")
+        self.assertEqual(self.market.trades()[0]["status"], "concluida")
+
     def test_ciclo_de_oferta_compra_e_liquidacao(self):
         self.get("/auth/device")
         entry = next(iter(portal.load_users()["accounts"].values()))
@@ -180,7 +219,12 @@ class TestPortal(unittest.TestCase):
         self.assertEqual(trade["buyer_total_brl"], gross)
         self.assertEqual(trade["seller_net_brl"], round(gross - self.market.fee(gross), 2))
 
-        _, body = self.post("/settle", {"trade_id": trade["id"]})
+        with patch.object(
+            self.market,
+            "pay_seller",
+            return_value={"id": "payout-1", "status": "approved"},
+        ):
+            _, body = self.post("/settle", {"trade_id": trade["id"]})
         self.assertIn("concluida", body)
         self.assertEqual(
             self.chain.balance(portal.wallet_of(entry).address),

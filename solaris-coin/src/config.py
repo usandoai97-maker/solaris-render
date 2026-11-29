@@ -1,4 +1,5 @@
 # language: Python 3.9+, file: src/config.py — parametros da rede Solaris Coin (prototipo local)
+import os
 from pathlib import Path
 
 COIN_NAME = "Solaris Coin"
@@ -33,7 +34,7 @@ WEEKLY_RELEASE = 2_000        # liberados por semana apos a primeira compra
 # Credencial do Mercado Livre / Mercado Pago. Nunca vai para o git.
 MP_TOKEN_ENV = "MERCADO_LIVRE_TOKEN"
 MP_API_BASE = "https://api.mercadopago.com"
-MP_NOTIFICATION_URL = ""          # ex.: https://seu-dominio/webhook/mercadopago
+MP_NOTIFICATION_URL = os.environ.get("MP_NOTIFICATION_URL", "").strip()
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 CHAIN_FILE = DATA_DIR / "chain.json"
