@@ -566,7 +566,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
             except Exception as exc:
                 return self._send(
-                    500, json.dumps({"error": str(exc)}), "application/json; charset=utf-8"
+                    200,
+                    json.dumps({"status": "erro", "detail": str(exc)[:200]}),
+                    "application/json; charset=utf-8",
                 )
         try:
             fields = self._fields()
