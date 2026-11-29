@@ -236,6 +236,20 @@ def page(title: str, body: str, message: str = "", error: bool = False) -> str:
     )
 
 
+def download_page() -> str:
+    return page(
+        "Instalador — Solaris Coin",
+        """<div class="card"><h2>Solaris Coin — Cliente</h2>
+        <p class="sub">Baixe o programa, instale no Windows e abra o aplicativo.
+        Cada dispositivo recebe uma carteira SLS própria; a senha de 24 dígitos
+        recupera a mesma carteira em outro aparelho.</p>
+        <a class="btn" href="/download/SolarisClienteGUI.exe">Baixar instalador (.exe)</a></div>
+        <div class="card"><h2>Como usar</h2>
+        <p class="sub">1. Baixe e execute o arquivo. 2. Clique em “Entrar neste dispositivo”.
+        3. Compre SLS com Pix ou cartão. 4. Guarde a senha de 24 dígitos para trocar de aparelho.</p></div>""",
+    )
+
+
 def login_page() -> str:
     return page(
         "Entrar — Solaris Coin",
@@ -436,6 +450,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _send_bytes(self, content: bytes, content_type: str, filename: str = None) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.end_headers()
+        self.wfile.write(content)
+
     def _redirect(self, location: str, cookie: str = None) -> None:
         self.send_response(302)
         self.send_header("Location", location)
@@ -473,11 +497,28 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/health":
                 return self._send(200, '{"status":"ok"}', "application/json")
             if path == "/":
+                self._send(200, download_page())
+                return
+            if path == "/entrar":
                 if account_from(self._identity()):
                     self._redirect("/app")
                 else:
                     self._send(200, login_page())
                 return
+            if path.startswith("/download/"):
+                filename = path[len("/download/"):]
+                if filename != "SolarisClienteGUI.exe":
+                    return self._send(404, page("Erro", "<p>Arquivo nao encontrado.</p>"))
+                installer = config.ROOT / "ClienteGUI" / filename
+                if not installer.exists():
+                    return self._send(
+                        404, page("Erro", "<p>Instalador ainda nao publicado.</p>")
+                    )
+                return self._send_bytes(
+                    installer.read_bytes(),
+                    "application/octet-stream",
+                    filename,
+                )
             if path == "/auth/device":
                 entry, device_id = create_account()
                 identity = {"account_id": entry["account_id"], "device_id": device_id}

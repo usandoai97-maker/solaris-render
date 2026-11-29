@@ -100,6 +100,8 @@ Sem token, o programa avisa que não há QR de pagamento. `data/` está no `.git
 4. No painel, preencha apenas `MERCADO_LIVRE_TOKEN`
 5. Deploy. A URL será `https://solaris-clientes.onrender.com`
 
+A página inicial do site é **distribuidora do instalador**, não uma versão web: o visitante clica em **Baixar instalador (.exe)** em `/download/SolarisClienteGUI.exe`. As rotas do portal continuam existindo em `/entrar`, mas não são o foco.
+
 O `render.yaml` já define `HOST=0.0.0.0`, health check em `/health` e `SOLARIS_DATA_DIR=/tmp/solaris-data`. O disco do plano free é temporário: quando o serviço dorme ou reinicia, contas e cadeia voltam ao estado inicial. O serviço também dorme após inatividade e acorda na primeira visita.
 
 ## Gambiarra sem hospedagem
