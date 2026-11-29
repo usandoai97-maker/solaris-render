@@ -245,7 +245,7 @@ def download_page() -> str:
         <p class="sub">Baixe o programa, instale no Windows e abra o aplicativo.
         Cada dispositivo recebe uma carteira SLS própria; a senha de 24 dígitos
         recupera a mesma carteira em outro aparelho.</p>
-        <a class="btn" href="/download/SolarisClienteGUI.exe">Baixar instalador (.exe)</a></div>
+        <a class="btn" href="/download/solaris-cliente.zip">Baixar cliente (.zip com .bat)</a></div>
         <div class="card"><h2>Como usar</h2>
         <p class="sub">1. Baixe e instale. 2. Entre neste dispositivo. 3. Compre SLS com Pix ou cartão.
         4. Venda com Pix direto e converse com o comprador no chat privado da troca.
@@ -559,9 +559,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path.startswith("/download/"):
                 filename = path[len("/download/"):]
-                if filename != "SolarisClienteGUI.exe":
+                if filename != "solaris-cliente.zip":
                     return self._send(404, page("Erro", "<p>Arquivo nao encontrado.</p>"))
-                installer = config.ROOT / "ClienteGUI" / filename
+                installer = config.ROOT / filename
                 if not installer.exists():
                     return self._send(
                         404, page("Erro", "<p>Instalador ainda nao publicado.</p>")
