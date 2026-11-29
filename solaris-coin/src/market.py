@@ -217,6 +217,53 @@ class Market:
             {"X-Idempotency-Key": uuid.uuid4().hex},
         )
 
+    def pix_key_type(self, key: str) -> str:
+        """Detecta o tipo da chave Pix cadastrada pelo vendedor."""
+        value = key.strip()
+        if "@" in value:
+            return "EMAIL"
+        digits = re.sub(r"\D", "", value)
+        if len(digits) == 11:
+            return "CPF"
+        if len(digits) == 14:
+            return "CNPJ"
+        if len(digits) >= 10:
+            return "PHONE"
+        return "PIX_CODE"
+
+    def pay_seller(self, pix_key: str, amount_brl: float, reference: str) -> dict:
+        """Repassa o valor liquido ao vendedor via Pix (Mercado Pago Payouts)."""
+        amount = money(amount_brl)
+        if amount < 1.0:
+            raise MarketError("Repasse Pix minimo de R$ 1,00")
+        payload = {
+            "external_reference": reference[:50],
+            "description": "Repasse Solaris Coin",
+            "transactions": [
+                {
+                    "type": "pix",
+                    "description": "Venda SLS",
+                    "pix": {
+                        "type": self.pix_key_type(pix_key),
+                        "chave": pix_key.strip(),
+                    },
+                    "amount": {"currency": "BRL", "value": amount},
+                    "external_reference": reference[:50],
+                }
+            ],
+        }
+        headers = {
+            "X-Idempotency-Key": uuid.uuid4().hex,
+            "X-test-token": os.environ.get("MP_TEST_TOKEN", "false"),
+            "X-enforce-signature": os.environ.get("MP_ENFORCE_SIGNATURE", "false"),
+        }
+        signature = os.environ.get("MP_PAYOUT_SIGNATURE", "").strip()
+        if signature:
+            headers["X-signature"] = signature
+        if MP_NOTIFICATION_URL:
+            payload["config"] = {"notification_url": MP_NOTIFICATION_URL}
+        return self._api("POST", "/v1/payouts", payload, headers)
+
     def _apply_pix(self, payment: dict, target: dict) -> None:
         """Copia o QR Pix e o id do pagamento para o pedido ou troca."""
         interaction = payment.get("point_of_interaction") or {}
@@ -470,6 +517,9 @@ class Market:
             payment = self.payment_status(payment_id)
             if payment.get("status") not in ("approved", "accredited"):
                 raise MarketError("Pagamento ainda nao aprovado")
+        payout = self.pay_seller(
+            trade["pix_key"], trade["seller_net_brl"], trade["id"]
+        )
         txid = self._transfer(
             seller_wallet,
             trade["buyer"],
@@ -477,11 +527,14 @@ class Market:
         )
         trade["status"] = "concluida"
         trade["txid"] = txid
+        trade["payout_id"] = payout.get("id")
+        trade["payout_status"] = payout.get("status")
         trade["pix_payout"] = {
             "key": trade["pix_key"],
             "amount_brl": trade["seller_net_brl"],
             "fee_discounted_brl": trade["fee_brl"],
-            "status": "instrucao_registrada",
+            "status": payout.get("status", "pendente"),
+            "payout_id": payout.get("id"),
         }
         offer = next((o for o in self.state["offers"] if o["id"] == trade["offer_id"]), None)
         if offer:

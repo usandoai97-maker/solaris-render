@@ -63,6 +63,10 @@ Quando o comprador aceita uma oferta, o programa gera a cobrança no Mercado Pag
 
 A liquidação automática vale para ofertas criadas naquele dispositivo, porque é ele que guarda a chave do vendedor. O botão da aba Ofertas é **Pagar oferta (abrir QR)** — ele abre o QR na hora. Não existe mais botão manual de liquidação: a troca só fecha quando o Mercado Pago confirma um pagamento com o ID daquela troca.
 
+O repasse ao vendedor usa `POST /v1/payouts`, com a chave Pix cadastrada na oferta e o valor líquido já com a taxa descontada. O tipo da chave é detectado entre `EMAIL`, `CPF`, `CNPJ`, `PHONE` e `PIX_CODE`. O valor mínimo de repasse é R$ 1,00.
+
+Para produção, o Mercado Pago exige habilitação de **Payouts** para a conta e um par de chaves com assinatura `X-signature`. Sem essa habilitação a API recusa o repasse — a cobrança e o crédito dos SLS continuam funcionando, mas o dinheiro fica como instrução registrada. As variáveis opcionais são `MP_TEST_TOKEN`, `MP_ENFORCE_SIGNATURE` e `MP_PAYOUT_SIGNATURE`.
+
 ## Recuperação
 
 1. No aparelho atual, clicar em **Gerar senha de 24 dígitos** e guardar os dígitos
